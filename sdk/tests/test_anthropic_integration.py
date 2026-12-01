@@ -38,8 +38,10 @@ class FakeMessages:
     def __init__(self, response=None, exception=None):
         self._response = response
         self._exception = exception
+        self.received_kwargs = None
 
     def create(self, **kwargs):
+        self.received_kwargs = kwargs
         if self._exception is not None:
             raise self._exception
         return self._response
@@ -77,6 +79,41 @@ def test_traces_successful_message(fake_transport):
     assert event.prompt_tokens == 10
     assert event.completion_tokens == 5
     assert event.cost == (10 / 1000) * 0.002 + (5 / 1000) * 0.010
+
+
+def test_traces_context_and_does_not_forward_it(fake_transport):
+    response = FakeMessage(
+        model="claude-sonnet-5",
+        content=[FakeTextBlock(text="hi there")],
+        usage=FakeUsage(input_tokens=10, output_tokens=5),
+    )
+    messages = FakeMessages(response=response)
+    client = instrument_anthropic(FakeAnthropicClient(messages))
+
+    client.messages.create(
+        model="claude-sonnet-5",
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "hello"}],
+        context="retrieved doc",
+    )
+
+    assert fake_transport.events[0].context == "retrieved doc"
+    assert "context" not in messages.received_kwargs
+
+
+def test_omitting_context_defaults_to_none(fake_transport):
+    response = FakeMessage(
+        model="claude-sonnet-5",
+        content=[FakeTextBlock(text="hi there")],
+        usage=FakeUsage(input_tokens=10, output_tokens=5),
+    )
+    client = instrument_anthropic(FakeAnthropicClient(FakeMessages(response=response)))
+
+    client.messages.create(
+        model="claude-sonnet-5", max_tokens=1024, messages=[{"role": "user", "content": "hello"}]
+    )
+
+    assert fake_transport.events[0].context is None
 
 
 def test_streaming_call_passes_through_untraced(fake_transport):

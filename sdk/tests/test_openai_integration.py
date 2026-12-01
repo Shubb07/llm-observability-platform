@@ -124,6 +124,38 @@ def test_streaming_call_passes_through_untraced(fake_transport):
     assert fake_transport.events == []
 
 
+def test_traces_context_and_does_not_forward_it(fake_transport):
+    response = FakeCompletion(
+        model="gpt-4o",
+        choices=[FakeChoice(message=FakeMessage(content="hi there"))],
+        usage=FakeUsage(prompt_tokens=10, completion_tokens=5),
+    )
+    completions = FakeCompletions(response=response)
+    client = instrument_openai(FakeOpenAIClient(completions))
+
+    client.chat.completions.create(
+        model="gpt-4o",
+        messages=[{"role": "user", "content": "hello"}],
+        context="retrieved doc",
+    )
+
+    assert fake_transport.events[0].context == "retrieved doc"
+    assert "context" not in completions.received_kwargs
+
+
+def test_omitting_context_defaults_to_none(fake_transport):
+    response = FakeCompletion(
+        model="gpt-4o",
+        choices=[FakeChoice(message=FakeMessage(content="hi there"))],
+        usage=FakeUsage(prompt_tokens=10, completion_tokens=5),
+    )
+    client = instrument_openai(FakeOpenAIClient(FakeCompletions(response=response)))
+
+    client.chat.completions.create(model="gpt-4o", messages=[{"role": "user", "content": "hello"}])
+
+    assert fake_transport.events[0].context is None
+
+
 def test_does_not_mutate_call_arguments(fake_transport):
     response = FakeCompletion(
         model="gpt-4o", choices=[FakeChoice(message=FakeMessage(content="ok"))], usage=FakeUsage(1, 1)

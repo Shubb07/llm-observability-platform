@@ -13,6 +13,7 @@ class TraceRecorder:
 
     def __init__(self) -> None:
         self.completion: str | None = None
+        self.context: str | None = None
         self.prompt_tokens: int = 0
         self.completion_tokens: int = 0
         self.cost: float = 0.0
@@ -29,6 +30,9 @@ class TraceRecorder:
         self.prompt_tokens = prompt_tokens
         self.completion_tokens = completion_tokens
         self.cost = cost
+
+    def set_context(self, context: str) -> None:
+        self.context = context
 
 
 @contextmanager
@@ -69,6 +73,7 @@ def trace(
                 status="error",
                 error_message=str(exc),
                 tags=recorder.tags,
+                context=recorder.context,
             )
         )
         raise
@@ -80,6 +85,7 @@ def trace(
                 provider=provider,
                 prompt=prompt,
                 completion=recorder.completion,
+                context=recorder.context,
                 prompt_tokens=recorder.prompt_tokens,
                 completion_tokens=recorder.completion_tokens,
                 cost=recorder.cost,

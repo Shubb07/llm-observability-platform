@@ -53,6 +53,30 @@ def test_trace_carries_tags_through(fake_transport):
     assert fake_transport.events[0].tags == {"env": "test"}
 
 
+def test_trace_records_context_on_success(fake_transport):
+    with trace(model="local-model", provider="custom", prompt="hello") as t:
+        t.set_context("retrieved doc")
+        t.set_completion("hi there")
+
+    assert fake_transport.events[0].context == "retrieved doc"
+
+
+def test_trace_records_context_on_failure(fake_transport):
+    with pytest.raises(RuntimeError, match="boom"):
+        with trace(model="local-model", provider="custom", prompt="hello") as t:
+            t.set_context("retrieved doc")
+            raise RuntimeError("boom")
+
+    assert fake_transport.events[0].context == "retrieved doc"
+
+
+def test_trace_without_context_defaults_to_none(fake_transport):
+    with trace(model="local-model", provider="custom", prompt="hello") as t:
+        t.set_completion("hi there")
+
+    assert fake_transport.events[0].context is None
+
+
 def test_trace_without_init_raises():
     config._transport = None
     with pytest.raises(RuntimeError, match="init"):

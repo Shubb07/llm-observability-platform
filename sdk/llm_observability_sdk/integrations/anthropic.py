@@ -29,6 +29,7 @@ def instrument_anthropic(client: Any) -> Any:
             return original_create(*args, **kwargs)
 
         transport = get_transport()
+        context = kwargs.pop("context", None)
         model = kwargs.get("model", "unknown")
         prompt = render_messages(kwargs.get("messages", []))
         start = time.perf_counter()
@@ -45,6 +46,7 @@ def instrument_anthropic(client: Any) -> Any:
                     latency_ms=latency_ms,
                     status="error",
                     error_message=str(exc),
+                    context=context,
                 )
             )
             raise
@@ -61,6 +63,7 @@ def instrument_anthropic(client: Any) -> Any:
                 provider="anthropic",
                 prompt=prompt,
                 completion=completion,
+                context=context,
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
                 cost=estimate_cost(resolved_model, prompt_tokens, completion_tokens),

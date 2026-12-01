@@ -21,6 +21,7 @@ class TraceEvent:
     prompt: str
     latency_ms: float
     completion: str | None = None
+    context: str | None = None
     prompt_tokens: int = 0
     completion_tokens: int = 0
     cost: float = 0.0
