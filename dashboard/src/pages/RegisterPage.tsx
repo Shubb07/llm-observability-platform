@@ -134,18 +134,18 @@ export default function RegisterPage() {
 
         {import.meta.env.VITE_GOOGLE_CLIENT_ID && (
           <>
-            <div style={{ display: "flex", alignItems: "center", gap: "12px", margin: "20px 0" }}>
-              <hr style={{ flex: 1 }} />
-              <span style={{ fontSize: "13px", color: "var(--text-secondary, #666)" }}>or</span>
-              <hr style={{ flex: 1 }} />
+            <div className="auth-divider">
+              <span>or</span>
             </div>
 
-            <GoogleSignInButton
-              onSuccess={async () => {
-                await onAuthenticated();
-                navigate("/projects");
-              }}
-            />
+            <div className="auth-google-btn">
+              <GoogleSignInButton
+                onSuccess={async () => {
+                  await onAuthenticated();
+                  navigate("/projects");
+                }}
+              />
+            </div>
           </>
         )}
 

@@ -1117,6 +1117,40 @@ tbody tr.selected {
   color: var(--color-text-secondary);
 }
 
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-6) 0;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+}
+
+.auth-divider span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.auth-google-btn {
+  display: flex;
+  justify-content: center;
+}
+
+.auth-google-btn > div {
+  border-radius: var(--radius-md) !important;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
 /* Success box */
 .success-box {
   background-color: rgba(34, 197, 94, 0.08);
