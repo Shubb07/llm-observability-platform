@@ -1,3 +1,5 @@
+import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -13,6 +15,8 @@ MAX_PASSWORD_BYTES = 72
 # client can't read this cookie from JS (that's the point - see deps.py),
 # so it's set and cleared only by the backend, never by the dashboard.
 ACCESS_TOKEN_COOKIE_NAME = "access_token"
+
+PASSWORD_RESET_TOKEN_EXPIRE_MINUTES = 30
 
 
 def hash_password(password: str) -> str:
@@ -41,3 +45,22 @@ def decode_access_token(token: str) -> str | None:
         return payload.get("sub")
     except JWTError:
         return None
+
+
+def generate_password_reset_token() -> str:
+    # The raw token goes in the emailed link and is never stored - only its
+    # hash is (see hash_reset_token), same reasoning as a password. 32 random
+    # bytes, URL-safe, is not brute-forceable before the 30-minute expiry.
+    return secrets.token_urlsafe(32)
+
+
+def hash_reset_token(token: str) -> str:
+    # Plain sha256, not bcrypt: this hashes a high-entropy random token, not
+    # a human-chosen password, so there's no offline-guessing risk to defend
+    # against with a slow hash - a fast, deterministic digest is enough to
+    # look the token up by its hash and is simpler than bcrypt's salt dance.
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def reset_token_expiry() -> datetime:
+    return datetime.now(timezone.utc) + timedelta(minutes=PASSWORD_RESET_TOKEN_EXPIRE_MINUTES)

@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -5,15 +7,26 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.config import settings
 from app.core.db import get_db
+from app.core.email import send_password_reset_email
 from app.core.rate_limit import rate_limit_auth
 from app.core.security import (
     ACCESS_TOKEN_COOKIE_NAME,
     create_access_token,
+    generate_password_reset_token,
     hash_password,
+    hash_reset_token,
+    reset_token_expiry,
     verify_password,
 )
 from app.models.user import User
-from app.schemas.auth import Token, UserLogin, UserOut, UserRegister
+from app.schemas.auth import (
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
+    Token,
+    UserLogin,
+    UserOut,
+    UserRegister,
+)
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
@@ -111,3 +124,57 @@ def logout(response: Response) -> None:
 @router.get("/me", response_model=UserOut)
 def me(current_user: User = Depends(get_current_user)):
     return current_user
+
+
+@router.post(
+    "/forgot-password",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit_auth)],
+)
+def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)) -> None:
+    user = db.query(User).filter_by(email=payload.email).first()
+    # Always a 204, whether or not the email is registered - responding
+    # differently would let a caller enumerate which emails have accounts.
+    if user is None:
+        return
+
+    raw_token = generate_password_reset_token()
+    user.reset_token_hash = hash_reset_token(raw_token)
+    user.reset_token_expires_at = reset_token_expiry()
+    db.commit()
+
+    reset_link = f"{settings.frontend_url}/reset-password?token={raw_token}"
+    send_password_reset_email(user.email, reset_link)
+
+
+@router.post(
+    "/reset-password",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit_auth)],
+)
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)) -> None:
+    token_hash = hash_reset_token(payload.token)
+    user = db.query(User).filter_by(reset_token_hash=token_hash).first()
+
+    if user is None or user.reset_token_expires_at is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired reset link")
+
+    expires_at = user.reset_token_expires_at
+    if expires_at.tzinfo is None:
+        # SQLite (tests) hands back a naive datetime for a column written
+        # with an aware one - Postgres doesn't lose the tzinfo, but compare
+        # safely either way instead of a tz-aware/naive comparison crashing.
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at < datetime.now(timezone.utc):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired reset link")
+
+    try:
+        user.hashed_password = hash_password(payload.new_password)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    # One-time use - clear the token regardless of outcome above so a reused
+    # or leaked link can't be replayed.
+    user.reset_token_hash = None
+    user.reset_token_expires_at = None
+    db.commit()

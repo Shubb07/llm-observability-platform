@@ -155,3 +155,136 @@ def test_bearer_header_still_works_without_cookie(client, auth_headers, register
     response = client.get("/api/v1/auth/me", headers=auth_headers)
     assert response.status_code == 200
     assert response.json()["email"] == registered_user["email"]
+
+
+def test_forgot_password_unknown_email_still_returns_204(client):
+    # Responding differently for a registered vs. unregistered email would
+    # let a caller enumerate which addresses have accounts here.
+    response = client.post(
+        "/api/v1/auth/forgot-password", json={"email": "nobody@example.com"}
+    )
+    assert response.status_code == 204
+
+
+def test_forgot_password_stores_token_and_sends_email(client, db_session, monkeypatch):
+    import app.api.auth as auth_module
+    from app.models.user import User
+
+    payload = {"email": "forgot@example.com", "password": "supersecret123"}
+    client.post("/api/v1/auth/register", json=payload)
+
+    sent = {}
+
+    def fake_send(to_email, reset_link):
+        sent["to_email"] = to_email
+        sent["reset_link"] = reset_link
+
+    monkeypatch.setattr(auth_module, "send_password_reset_email", fake_send)
+
+    response = client.post("/api/v1/auth/forgot-password", json={"email": payload["email"]})
+
+    assert response.status_code == 204
+    assert sent["to_email"] == payload["email"]
+    assert "/reset-password?token=" in sent["reset_link"]
+
+    user = db_session.query(User).filter_by(email=payload["email"]).first()
+    assert user.reset_token_hash is not None
+    assert user.reset_token_expires_at is not None
+
+
+def test_reset_password_with_valid_token_updates_password(client, monkeypatch):
+    import app.api.auth as auth_module
+
+    payload = {"email": "reset@example.com", "password": "supersecret123"}
+    client.post("/api/v1/auth/register", json=payload)
+
+    captured = {}
+    monkeypatch.setattr(
+        auth_module,
+        "send_password_reset_email",
+        lambda to_email, reset_link: captured.update(link=reset_link),
+    )
+    client.post("/api/v1/auth/forgot-password", json={"email": payload["email"]})
+    raw_token = captured["link"].split("token=")[1]
+
+    response = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": raw_token, "new_password": "brandnewpassword123"},
+    )
+    assert response.status_code == 204
+
+    # The old password no longer works, the new one does.
+    old_login = client.post("/api/v1/auth/login", json=payload)
+    assert old_login.status_code == 401
+
+    new_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": payload["email"], "password": "brandnewpassword123"},
+    )
+    assert new_login.status_code == 200
+
+
+def test_reset_password_token_is_single_use(client, monkeypatch):
+    import app.api.auth as auth_module
+
+    payload = {"email": "singleuse@example.com", "password": "supersecret123"}
+    client.post("/api/v1/auth/register", json=payload)
+
+    captured = {}
+    monkeypatch.setattr(
+        auth_module,
+        "send_password_reset_email",
+        lambda to_email, reset_link: captured.update(link=reset_link),
+    )
+    client.post("/api/v1/auth/forgot-password", json={"email": payload["email"]})
+    raw_token = captured["link"].split("token=")[1]
+
+    first = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": raw_token, "new_password": "brandnewpassword123"},
+    )
+    assert first.status_code == 204
+
+    second = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": raw_token, "new_password": "anotherpassword456"},
+    )
+    assert second.status_code == 400
+
+
+def test_reset_password_rejects_unknown_token(client):
+    response = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": "not-a-real-token", "new_password": "brandnewpassword123"},
+    )
+    assert response.status_code == 400
+
+
+def test_reset_password_rejects_expired_token(client, db_session, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    import app.api.auth as auth_module
+    from app.models.user import User
+
+    payload = {"email": "expired@example.com", "password": "supersecret123"}
+    client.post("/api/v1/auth/register", json=payload)
+
+    captured = {}
+    monkeypatch.setattr(
+        auth_module,
+        "send_password_reset_email",
+        lambda to_email, reset_link: captured.update(link=reset_link),
+    )
+    client.post("/api/v1/auth/forgot-password", json={"email": payload["email"]})
+    raw_token = captured["link"].split("token=")[1]
+
+    # Backdate the stored expiry rather than sleeping 30 real minutes.
+    user = db_session.query(User).filter_by(email=payload["email"]).first()
+    user.reset_token_expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    db_session.commit()
+
+    response = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": raw_token, "new_password": "brandnewpassword123"},
+    )
+    assert response.status_code == 400

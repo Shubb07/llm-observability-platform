@@ -44,6 +44,19 @@ class Settings(BaseSettings):
     # without this key still work.
     anthropic_api_key: str | None = None
 
+    # Forgot-password emails (app/core/email.py), sent via Resend's REST API.
+    # No default, same reasoning as anthropic_api_key: unset means "don't
+    # actually send," not "fail noisily" - forgot-password still returns its
+    # normal response either way (see api/auth.py), it just has no email to
+    # show for it locally/in tests.
+    resend_api_key: str | None = None
+    # Resend's shared test sending domain - works with no DNS/domain setup,
+    # fine for a demo project. Override once a verified sending domain exists.
+    resend_from_email: str = "onboarding@resend.dev"
+    # Where the dashboard lives - used to build the reset-password link in
+    # the email body. Defaults to the Vite dev server; override in production.
+    frontend_url: str = "http://localhost:5173"
+
     @property
     def cors_allowed_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_allowed_origins.split(",") if origin.strip()]
