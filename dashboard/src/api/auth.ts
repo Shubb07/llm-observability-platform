@@ -32,3 +32,19 @@ export async function getMe(): Promise<UserOut> {
   const { data } = await apiClient.get<UserOut>("/api/v1/auth/me", { skipAuthRedirect: true });
   return data;
 }
+
+export async function forgotPassword(email: string): Promise<void> {
+  await apiClient.post(
+    "/api/v1/auth/forgot-password",
+    { email },
+    { skipAuthRedirect: true }
+  );
+}
+
+export async function resetPassword(token: string, newPassword: string): Promise<void> {
+  await apiClient.post(
+    "/api/v1/auth/reset-password",
+    { token, new_password: newPassword },
+    { skipAuthRedirect: true }
+  );
+}

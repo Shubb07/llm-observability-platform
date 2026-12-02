@@ -75,6 +75,9 @@ export default function LoginPage() {
                 required
                 autoComplete="current-password"
               />
+              <Link to="/forgot-password" style={{ fontSize: "13px", marginTop: "6px", display: "inline-block" }}>
+                Forgot password?
+              </Link>
             </div>
           </div>
 
