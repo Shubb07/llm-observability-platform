@@ -57,6 +57,14 @@ class Settings(BaseSettings):
     # the email body. Defaults to the Vite dev server; override in production.
     frontend_url: str = "http://localhost:5173"
 
+    # OAuth client ID from Google Cloud Console (Credentials -> OAuth client
+    # ID -> Web application). Not a secret - it's embedded in the dashboard's
+    # JS bundle either way - but still has no default: left unset, the
+    # audience check in app/core/google_auth.py can never match, so
+    # /api/v1/auth/google just rejects every sign-in attempt rather than
+    # silently accepting a token issued for someone else's app.
+    google_client_id: str | None = None
+
     @property
     def cors_allowed_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_allowed_origins.split(",") if origin.strip()]

@@ -260,6 +260,116 @@ def test_reset_password_rejects_unknown_token(client):
     assert response.status_code == 400
 
 
+def test_google_signin_new_email_creates_user(client, monkeypatch):
+    import app.api.auth as auth_module
+
+    monkeypatch.setattr(
+        auth_module,
+        "verify_google_id_token",
+        lambda id_token: {"sub": "google-sub-1", "email": "newgoogle@example.com", "email_verified": True},
+    )
+
+    response = client.post("/api/v1/auth/google", json={"id_token": "whatever"})
+
+    assert response.status_code == 200
+    assert response.json()["token_type"] == "bearer"
+
+    me = client.get("/api/v1/auth/me")
+    assert me.status_code == 200
+    assert me.json()["email"] == "newgoogle@example.com"
+
+
+def test_google_signin_existing_google_id_logs_in_without_duplicating(client, db_session, monkeypatch):
+    import app.api.auth as auth_module
+    from app.models.user import User
+
+    monkeypatch.setattr(
+        auth_module,
+        "verify_google_id_token",
+        lambda id_token: {"sub": "google-sub-2", "email": "repeat@example.com", "email_verified": True},
+    )
+
+    first = client.post("/api/v1/auth/google", json={"id_token": "whatever"})
+    assert first.status_code == 200
+
+    second = client.post("/api/v1/auth/google", json={"id_token": "whatever"})
+    assert second.status_code == 200
+
+    users = db_session.query(User).filter_by(email="repeat@example.com").all()
+    assert len(users) == 1
+
+
+def test_google_signin_links_existing_password_account_by_email(client, db_session, monkeypatch):
+    import app.api.auth as auth_module
+    from app.models.user import User
+
+    payload = {"email": "linkme@example.com", "password": "supersecret123"}
+    client.post("/api/v1/auth/register", json=payload)
+
+    monkeypatch.setattr(
+        auth_module,
+        "verify_google_id_token",
+        lambda id_token: {"sub": "google-sub-3", "email": payload["email"], "email_verified": True},
+    )
+
+    response = client.post("/api/v1/auth/google", json={"id_token": "whatever"})
+    assert response.status_code == 200
+
+    users = db_session.query(User).filter_by(email=payload["email"]).all()
+    assert len(users) == 1
+    assert users[0].google_id == "google-sub-3"
+
+    # The password login path still works after linking.
+    login_response = client.post("/api/v1/auth/login", json=payload)
+    assert login_response.status_code == 200
+
+
+def test_google_signin_rejects_unverified_email(client, monkeypatch):
+    import app.api.auth as auth_module
+
+    monkeypatch.setattr(
+        auth_module,
+        "verify_google_id_token",
+        lambda id_token: {"sub": "google-sub-4", "email": "unverified@example.com", "email_verified": False},
+    )
+
+    response = client.post("/api/v1/auth/google", json={"id_token": "whatever"})
+    assert response.status_code == 401
+
+
+def test_google_signin_invalid_token_rejected_not_crashed(client, monkeypatch):
+    import app.api.auth as auth_module
+
+    def raise_invalid(id_token):
+        raise ValueError("bad token")
+
+    monkeypatch.setattr(auth_module, "verify_google_id_token", raise_invalid)
+
+    response = client.post("/api/v1/auth/google", json={"id_token": "whatever"})
+    assert response.status_code == 401
+
+
+def test_google_only_account_rejects_password_login_cleanly(client, db_session, monkeypatch):
+    import app.api.auth as auth_module
+    from app.models.user import User
+
+    monkeypatch.setattr(
+        auth_module,
+        "verify_google_id_token",
+        lambda id_token: {"sub": "google-sub-5", "email": "googleonly@example.com", "email_verified": True},
+    )
+    client.post("/api/v1/auth/google", json={"id_token": "whatever"})
+
+    user = db_session.query(User).filter_by(email="googleonly@example.com").first()
+    assert user.hashed_password is None
+
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "googleonly@example.com", "password": "whatever123"},
+    )
+    assert response.status_code == 401
+
+
 def test_reset_password_rejects_expired_token(client, db_session, monkeypatch):
     from datetime import datetime, timedelta, timezone
 

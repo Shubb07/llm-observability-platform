@@ -30,3 +30,10 @@ class ForgotPasswordRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     token: str
     new_password: str = Field(min_length=8)
+
+
+class GoogleSignInRequest(BaseModel):
+    # The ID token Google Identity Services hands the dashboard client-side
+    # (google.accounts.id.initialize's callback) - a signed JWT, not a secret
+    # the dashboard itself issues, so passing it straight through is safe.
+    id_token: str

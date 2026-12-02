@@ -26,7 +26,13 @@ def hash_password(password: str) -> str:
     return bcrypt.hashpw(encoded, bcrypt.gensalt()).decode("utf-8")
 
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
+def verify_password(plain_password: str, hashed_password: str | None) -> bool:
+    # A Google-only account (see api/auth.py's /google endpoint) has no
+    # password at all - hashed_password is None, not an empty hash - so a
+    # password login attempt against it must fail cleanly instead of
+    # crashing on None.encode().
+    if hashed_password is None:
+        return False
     encoded = plain_password.encode("utf-8")
     if len(encoded) > MAX_PASSWORD_BYTES:
         return False

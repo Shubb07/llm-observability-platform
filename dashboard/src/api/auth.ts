@@ -19,6 +19,15 @@ export async function login(email: string, password: string): Promise<Token> {
   return data;
 }
 
+export async function signInWithGoogle(idToken: string): Promise<Token> {
+  const { data } = await apiClient.post<Token>(
+    "/api/v1/auth/google",
+    { id_token: idToken },
+    { skipAuthRedirect: true }
+  );
+  return data;
+}
+
 export async function logout(): Promise<void> {
   await apiClient.post("/api/v1/auth/logout", undefined, { skipAuthRedirect: true });
 }

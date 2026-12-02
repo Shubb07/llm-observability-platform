@@ -8,6 +8,7 @@ from app.api.deps import get_current_user
 from app.core.config import settings
 from app.core.db import get_db
 from app.core.email import send_password_reset_email
+from app.core.google_auth import verify_google_id_token
 from app.core.rate_limit import rate_limit_auth
 from app.core.security import (
     ACCESS_TOKEN_COOKIE_NAME,
@@ -21,6 +22,7 @@ from app.core.security import (
 from app.models.user import User
 from app.schemas.auth import (
     ForgotPasswordRequest,
+    GoogleSignInRequest,
     ResetPasswordRequest,
     Token,
     UserLogin,
@@ -97,6 +99,56 @@ def login(payload: UserLogin, response: Response, db: Session = Depends(get_db))
     # Set the browser's auth cookie here. The token is also returned in the
     # body below for non-browser callers (curl, the /docs UI, scripts) that
     # have no cookie jar and manage the bearer token themselves.
+    _set_access_token_cookie(response, token)
+    return Token(access_token=token)
+
+
+@router.post("/google", response_model=Token, dependencies=[Depends(rate_limit_auth)])
+def google_signin(payload: GoogleSignInRequest, response: Response, db: Session = Depends(get_db)):
+    try:
+        claims = verify_google_id_token(payload.id_token)
+    except ValueError:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid Google sign-in")
+
+    # tokeninfo returns this as a literal string "true"/"false", not a JSON
+    # bool - accept either so a real response and a test's canned dict both
+    # work the same way.
+    if claims.get("email_verified") not in (True, "true"):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid Google sign-in")
+
+    google_id = claims["sub"]
+    email = claims["email"]
+
+    user = db.query(User).filter_by(google_id=google_id).first()
+    if user is None:
+        # Not yet linked by google_id - but the email might already belong
+        # to an existing password account. Google has already verified that
+        # email, so linking it onto that row is safe; it's the same person
+        # signing in a new way, not a new account.
+        user = db.query(User).filter_by(email=email).first()
+        if user is not None:
+            user.google_id = google_id
+            db.commit()
+        else:
+            user = User(email=email, hashed_password=None, google_id=google_id)
+            db.add(user)
+            try:
+                db.commit()
+            except IntegrityError:
+                # Two Google sign-ins for the same brand-new email can both
+                # pass the lookups above before either commits - same race
+                # register() already guards against for the plain email
+                # unique constraint. Fall back to the row the other request
+                # just created instead of 500ing.
+                db.rollback()
+                user = db.query(User).filter_by(email=email).first()
+                if user is None:
+                    raise
+                user.google_id = google_id
+                db.commit()
+        db.refresh(user)
+
+    token = create_access_token(subject=user.id)
     _set_access_token_cookie(response, token)
     return Token(access_token=token)
 

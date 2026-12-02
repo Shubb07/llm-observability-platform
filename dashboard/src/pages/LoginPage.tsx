@@ -5,6 +5,7 @@ import { login } from "../api/auth";
 import { useAuth } from "../context/AuthContext";
 import { extractErrorMessage } from "../utils/errorUtils";
 import BrandIcon from "../components/BrandIcon";
+import GoogleSignInButton from "../components/GoogleSignInButton";
 import PasswordInput from "../components/PasswordInput";
 
 export default function LoginPage() {
@@ -96,6 +97,23 @@ export default function LoginPage() {
             {mutation.isPending ? "Signing in…" : "Sign in"}
           </button>
         </form>
+
+        {import.meta.env.VITE_GOOGLE_CLIENT_ID && (
+          <>
+            <div style={{ display: "flex", alignItems: "center", gap: "12px", margin: "20px 0" }}>
+              <hr style={{ flex: 1 }} />
+              <span style={{ fontSize: "13px", color: "var(--text-secondary, #666)" }}>or</span>
+              <hr style={{ flex: 1 }} />
+            </div>
+
+            <GoogleSignInButton
+              onSuccess={async () => {
+                await onAuthenticated();
+                navigate("/projects");
+              }}
+            />
+          </>
+        )}
 
         <p className="auth-footer">
           Don't have an account?{" "}
