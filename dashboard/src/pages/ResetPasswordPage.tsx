@@ -75,7 +75,6 @@ export default function ResetPasswordPage() {
                   disabled={mutation.isPending}
                   required
                   autoComplete="new-password"
-                  autoFocus
                 />
               </div>
 
